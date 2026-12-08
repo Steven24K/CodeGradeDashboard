@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   getDashboardState,
   markApiDataFetched,
@@ -39,6 +39,14 @@ type AssignmentKind =
   | "Assignment"
   | "Master"
   | "Challenge";
+const assignmentKinds: AssignmentKind[] = [
+  "Problem",
+  "Assignment",
+  "Master",
+  "Challenge",
+  "Optional",
+];
+
 interface AssignmentCardData {
   assignment: AssignmentSubmissions["assignment"];
   submissions: CodeGradeSubmission[];
@@ -90,10 +98,10 @@ const getAssignmentStatus = (
 };
 
 const formatDate = (date: string | null): string => {
-  if (!date) return "No deadline";
+  if (!date) return "Not provided by CodeGrade";
   const parsed = new Date(date);
   return Number.isNaN(parsed.getTime())
-    ? "No deadline"
+    ? "Not provided by CodeGrade"
     : new Intl.DateTimeFormat(undefined, {
         dateStyle: "medium",
         timeStyle: "short",
@@ -125,6 +133,9 @@ export const StudentActivity = ({
   const loading = state.loading === activityKey;
   const error = state.error;
   const grouping = state.activityGrouping;
+  const [selectedKinds, setSelectedKinds] = useState<AssignmentKind[]>(
+    assignmentKinds,
+  );
 
   useEffect(() => {
     if (!state.cacheHydrated) return;
@@ -228,7 +239,10 @@ export const StudentActivity = ({
         latest,
         status: getAssignmentStatus(sorted),
         kind: getAssignmentKind(exercise),
-        deadline: latest?.deadline ?? latest?.lockDate ?? null,
+        deadline:
+          sorted.find((submission) => submission.deadline)?.deadline ??
+          sorted.find((submission) => submission.lockDate)?.lockDate ??
+          null,
       };
     });
   }, [results]);
@@ -257,8 +271,20 @@ export const StudentActivity = ({
     );
   }, [results]);
 
-  const progress = useMemo(() => getProgress(assignmentCards), [assignmentCards]);
-  const submissionsLastWeek = timeline.filter(
+  const filteredAssignmentCards = useMemo(
+    () =>
+      assignmentCards.filter((card) => selectedKinds.includes(card.kind)),
+    [assignmentCards, selectedKinds],
+  );
+  const filteredTimeline = useMemo(
+    () => timeline.filter((item) => selectedKinds.includes(item.kind)),
+    [selectedKinds, timeline],
+  );
+  const progress = useMemo(
+    () => getProgress(filteredAssignmentCards),
+    [filteredAssignmentCards],
+  );
+  const submissionsLastWeek = filteredTimeline.filter(
     (item) => Date.now() - Date.parse(item.createdAt) < 7 * 24 * 60 * 60 * 1000,
   ).length;
 
@@ -341,15 +367,51 @@ export const StudentActivity = ({
 
         {results && !loading && (
           <>
+            <details className="exercise-type-filter">
+              <summary
+                className={`filter-button${selectedKinds.length !== assignmentKinds.length ? " filter-button--active" : ""}`}
+              >
+                Filter exercise types
+                <span className="filter-button__count">
+                  {selectedKinds.length}/{assignmentKinds.length}
+                </span>
+              </summary>
+              <fieldset className="exercise-type-filter__options">
+                <legend className="visually-hidden">Exercise types</legend>
+                {assignmentKinds.map((kind) => (
+                  <label className="exercise-type-filter__option" key={kind}>
+                    <input
+                      type="checkbox"
+                      checked={selectedKinds.includes(kind)}
+                      onChange={(event) =>
+                        setSelectedKinds((current) =>
+                          event.target.checked
+                            ? [...current, kind]
+                            : current.filter((item) => item !== kind),
+                        )
+                      }
+                    />
+                    {kind}
+                  </label>
+                ))}
+                <button
+                  className="filter-panel__reset"
+                  type="button"
+                  onClick={() => setSelectedKinds(assignmentKinds)}
+                >
+                  Select all
+                </button>
+              </fieldset>
+            </details>
             <section className="summary-grid student-activity-metrics" aria-label="Student progress summary">
               <Metric label="Assignments" value={progress.total} note="In this course" />
               <Metric label="Done" value={progress.done} note="Latest grade 5.5 or higher" tone="good" />
               <Metric label="In progress" value={progress.inProgress} note="Submission needs another pass" tone="warm" />
-              <Metric label="Submissions this week" value={submissionsLastWeek} note={`${timeline.length} total submissions`} />
+              <Metric label="Submissions this week" value={submissionsLastWeek} note={`${filteredTimeline.length} total submissions`} />
             </section>
 
             <ActivityCharts
-              submissions={timeline}
+              submissions={filteredTimeline}
               grouping={grouping}
               onGroupingChange={(nextGrouping) =>
                 setState((current) => ({
@@ -373,7 +435,7 @@ export const StudentActivity = ({
               </div>
               <div className="work-board">
                 {boardColumns.map((column) => {
-                  const cards = assignmentCards.filter(
+                  const cards = filteredAssignmentCards.filter(
                     (card) => card.status === column.status,
                   );
                   return (
@@ -432,11 +494,9 @@ export const StudentActivity = ({
                                   <strong>{card.latest.grade.toFixed(1)}</strong>
                                 )}
                             </div>
-                            {card.deadline && (
-                              <div className="work-card__deadline">
-                                Deadline · {formatDate(card.deadline)}
-                              </div>
-                            )}
+                            <div className="work-card__deadline">
+                              Deadline · {formatDate(card.deadline)}
+                            </div>
                           </article>
                         ))}
                         {cards.length === 0 && (
@@ -456,11 +516,11 @@ export const StudentActivity = ({
                   <h2>Submission timeline</h2>
                   <p>Every recorded submission, newest first.</p>
                 </div>
-                <span className="heatmap-summary">{timeline.length} events</span>
+                <span className="heatmap-summary">{filteredTimeline.length} events</span>
               </div>
-              {timeline.length ? (
+              {filteredTimeline.length ? (
                 <ol className="submission-timeline">
-                  {timeline.map((item) => (
+                  {filteredTimeline.map((item) => (
                     <li className="submission-timeline__item" key={item.id}>
                       <span className={`submission-timeline__marker submission-timeline__marker--${item.kind.toLowerCase()}`} />
                       <div className="submission-timeline__content">
@@ -514,7 +574,7 @@ export const StudentActivity = ({
                 </ol>
               ) : (
                 <p className="timeline-empty">
-                  No submissions have been recorded for this student.
+                  No submissions match the selected exercise types.
                 </p>
               )}
             </section>
