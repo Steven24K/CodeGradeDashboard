@@ -15,7 +15,7 @@ import {
   fetchCourseGradebook,
   fetchStudentSubmissions,
 } from "../CodeGradeApi";
-import { Student } from "../Model";
+import { AppState, Student } from "../Model";
 import {
   ApiBreadcrumbs,
   ApiHeader,
@@ -38,6 +38,7 @@ interface ClassTimelineItem {
   submissionId: string;
   createdAt: string;
   grade: number | null;
+  student: Student
 }
 
 const getErrorMessage = (reason: unknown): string =>
@@ -52,9 +53,9 @@ const formatDate = (value: string): string => {
   return Number.isNaN(date.getTime())
     ? "Unknown date"
     : new Intl.DateTimeFormat(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(date);
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(date);
 };
 
 export const ClassActivity = ({
@@ -131,9 +132,9 @@ export const ClassActivity = ({
     const studentsToFetch =
       refreshKey === 0
         ? students.filter(
-            (student) =>
-              !state.submissions[studentCacheKey(courseId, student.CodeGradeId)],
-          )
+          (student) =>
+            !state.submissions[studentCacheKey(courseId, student.CodeGradeId)],
+        )
         : students;
     if (studentsToFetch.length === 0 && studentsWithoutCodeGradeId === 0) {
       setLoadingActivity(false);
@@ -182,14 +183,14 @@ export const ClassActivity = ({
               : current.connected,
           submissions: hasLoadedData
             ? {
-                ...current.submissions,
-                ...Object.fromEntries(
-                  Object.entries(loaded).map(([studentId, submissions]) => [
-                    studentCacheKey(courseId, studentId),
-                    submissions,
-                  ]),
-                ),
-              }
+              ...current.submissions,
+              ...Object.fromEntries(
+                Object.entries(loaded).map(([studentId, submissions]) => [
+                  studentCacheKey(courseId, studentId),
+                  submissions,
+                ]),
+              ),
+            }
             : current.submissions,
         };
         return hasLoadedData ? markApiDataFetched(nextState) : nextState;
@@ -215,6 +216,18 @@ export const ClassActivity = ({
     state.cacheHydrated,
   ]);
 
+  const studentHref = useMemo(
+    () => (student: NonNullable<AppState["students"]>[number]) => {
+      if (!student.CodeGradeId) return null;
+      const params = new URLSearchParams({
+        name: student.Name,
+        username: student.Id,
+      });
+      return `${coursePath({ id: courseId, name: courseName })}/students/${encodeURIComponent(student.CodeGradeId)}?${params}`;
+    },
+    [courseId, courseName],
+  );
+
   const timeline = useMemo<ClassTimelineItem[]>(() => {
     if (!gradebook) return [];
     return gradebook.students
@@ -231,6 +244,7 @@ export const ClassActivity = ({
             submissionId: submission.id,
             createdAt: submission.createdAt,
             grade: submission.grade,
+            student: student
           })),
         );
       })
@@ -344,7 +358,9 @@ export const ClassActivity = ({
                   <span className="submission-timeline__marker" />
                   <div className="submission-timeline__content">
                     <p>
-                      <strong>{item.studentName}</strong>
+                      <Link href={studentHref?.(item.student) || ''}>
+                        <strong>{item.studentName}</strong>
+                      </Link>
                       {" submitted "}
                       <a
                         href={assignmentCodeGradeHref(
